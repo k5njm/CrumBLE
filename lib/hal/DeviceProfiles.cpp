@@ -207,19 +207,18 @@ const DeviceProfile* findDeviceProfile(const char* macAddress, const char* devic
       }
 
       // Match Free2 variants by name (Free2, Free2-M, Free 2, Free-2)
-      // The Free2 ships in consumer-page (volume up/down = 0xE9/0xEA) mode by
-      // default. The old "Free2-M" profile (0x02/0x01) used keyboard error-
-      // roll-over codes that were almost certainly captured from a misidentified
-      // device, and silently dropped every real Free2 report. Prefer the
-      // consumer-page "Free2 Style" profile, which matches the keycodes a
-      // factory Free2 actually advertises (verified against macOS HID). Users
-      // whose Free2 was re-flashed to keyboard mode can still override via the
-      // Remote Setup Wizard, which writes a per-device custom profile.
+      // The Free2-M profile's keycodes (0x02/0x01) match the actual HID
+      // reports a factory Free2 sends (confirmed via serial capture).
+      // The profile's reportByteIndex=2 is often wrong for these reports —
+      // the keycode lands at a different byte — but the generic fallback
+      // scan in onHIDNotify() (added for non-strict profiles) finds it.
+      // mapKeycodeToButton()'s generic pageUpCode/pageDownCode fallback then
+      // maps 0x02 -> page back, 0x01 -> page forward.
       if (strstr(deviceName, "Free2") || strstr(deviceName, "FREE2") || strstr(deviceName, "free2") ||
           strstr(deviceName, "Free 2") || strstr(deviceName, "FREE 2") || strstr(deviceName, "free 2") ||
           strstr(deviceName, "Free-2") || strstr(deviceName, "FREE-2") || strstr(deviceName, "free-2")) {
         LOG_INF("DEV", "Matched Free2 by name pattern: %s", deviceName);
-        if (const DeviceProfile* profile = findKnownProfileByName("Free2 Style")) {
+        if (const DeviceProfile* profile = findKnownProfileByName("Free2-M")) {
           return profile;
         }
       }
