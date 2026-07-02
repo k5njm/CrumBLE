@@ -1069,6 +1069,30 @@ void BluetoothHIDManager::onHIDNotify(NimBLERemoteCharacteristic* pChar, uint8_t
       }
     }
 
+    // Free2 "Style" (consumer-page volume up/down) and other non-strict
+    // profiles: if the fixed-index byte did not yield one of the profile's
+    // known codes, scan the short report for any known page-turn code.
+    // Consumer-page reports are often compact (1-2 bytes) and place the
+    // code at byte[0] or byte[1], not the keyboard-style byte[2] the
+    // profile table assumes. Without this scan, a Free2 in factory
+    // consumer-page mode silently drops every report because byte[2] is
+    // 0x00.
+    const bool isStrictProfile = device->profile->strictProfile;
+    const bool isGameBrick =
+        (strncmp(device->profile->name, "IINE Game Brick", 15) == 0);
+    if (!isCustomProfile && !isStrictProfile && !isGameBrick &&
+        keycode != device->profile->pageUpCode &&
+        keycode != device->profile->pageDownCode) {
+      const ExtractedHIDKey generic = extractGenericPageTurnKeycode(pData, length);
+      if (generic.keycode != 0x00 && generic.keycode != 0xFF) {
+        keycode = generic.keycode;
+        keycodeIndex = generic.reportIndex;
+        LOG_DBG("BT", "Profile %s: fixed byte[%u] miss, found code 0x%02X at byte[%u]",
+                device->profile->name, static_cast<unsigned>(device->profile->reportByteIndex),
+                keycode, static_cast<unsigned>(keycodeIndex));
+      }
+    }
+
     // For Game Brick: press state from byte[0] bit 0
     // For standard HID keyboards: press state from keycode (non-zero = pressed)
     if (strncmp(device->profile->name, "IINE Game Brick", 15) == 0) {
@@ -1626,19 +1650,24 @@ uint8_t BluetoothHIDManager::mapKeycodeToButton(uint8_t keycode, ConnectedDevice
   if (profile) {
     // Free 2 reports a rolling keycode family while button is held.
     // These groups are captured from device logs and map to stable page actions.
+    // Some Free2 variants (factory consumer-page mode) instead send standard
+    // Consumer Page Volume Up/Down (0xE9/0xEA) -- the same codes the Free2
+    // Style profile advertises as pageUpCode/pageDownCode. Recognise both.
     if (strcmp(profile->name, "Free2-M") == 0 || strcmp(profile->name, "Free2 Style") == 0) {
       const bool isForward =
-          keycode == 0x1C || keycode == 0xC4 || keycode == 0x6C || keycode == 0xBC;
+          keycode == 0x1C || keycode == 0xC4 || keycode == 0x6C || keycode == 0xBC ||
+          keycode == DeviceProfiles::STANDARD_PAGE_UP;
       const bool isBack =
-          keycode == 0xB4 || keycode == 0x0E || keycode == 0x66 || keycode == 0x16;
+          keycode == 0xB4 || keycode == 0x0E || keycode == 0x66 || keycode == 0x16 ||
+          keycode == DeviceProfiles::STANDARD_PAGE_DOWN;
 
       if (isForward) {
-        LOG_INF("BT", "Free2 rolling-code forward match: 0x%02X", keycode);
+        LOG_INF("BT", "Free2 forward match: 0x%02X", keycode);
         return HalGPIO::BTN_DOWN;
       }
 
       if (isBack) {
-        LOG_INF("BT", "Free2 rolling-code back match: 0x%02X", keycode);
+        LOG_INF("BT", "Free2 back match: 0x%02X", keycode);
         return HalGPIO::BTN_UP;
       }
     }
